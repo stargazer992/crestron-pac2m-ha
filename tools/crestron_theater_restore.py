@@ -32,6 +32,16 @@ _DEFAULT_THEATER_JOINS = (
     else [0x0124, 0x0125, 0x0126, 0x0127, 0x0128, 0x0129, 0x012A]
 )
 
+_RESTORE_BY_LABEL = {
+    "Downlights": 0xFFFF,
+    "Downlights 2": 0x0000,
+    "Sconces": 0xFFFF,
+    "Sconces 2": 0xFFFF,
+    "Mini": 0xFFFF,
+    "Rope Lights": 0x70A3,
+    "Stair Lights": 0x0000,
+}
+
 # ---- settings (defaults come from custom_components/crestron_pac2m/const.py when run from the repo) ----
 CRESTRON_IP = os.environ.get("CRESTRON_IP", getattr(_CONST, "DEFAULT_HOST", "192.168.104.111"))
 CRESTRON_PORT = int(os.environ.get("CRESTRON_PORT", str(getattr(_CONST, "CRESTRON_PORT", 41794))))
@@ -40,8 +50,16 @@ SRC_PORT = int(os.environ.get("SRC_PORT", str(getattr(_CONST, "SOURCE_PORT", 496
 CONSOLE_PORT = int(os.environ.get("CONSOLE_PORT", str(getattr(_CONST, "CONSOLE_PORT", 23))))
 PRIME_JOIN = _DEFAULT_THEATER_JOINS[-1]                                                          # Stair Lights
 # join -> level to restore (0xFFFF = full, 0x0000 = off)
-RESTORE_LEVELS = {0x0124: 0xFFFF, 0x0125: 0x0000, 0x0126: 0xFFFF, 0x0127: 0xFFFF,
-                  0x0128: 0xFFFF, 0x0129: 0x70A3, 0x012A: 0x0000}
+RESTORE_LEVELS = (
+    {
+        join: _RESTORE_BY_LABEL[label]
+        for join, _eid, _kind, room, label in _CONST.LIGHTS
+        if room == "Theater" and label in _RESTORE_BY_LABEL
+    }
+    if _CONST is not None
+    else {0x0124: 0xFFFF, 0x0125: 0x0000, 0x0126: 0xFFFF, 0x0127: 0xFFFF,
+          0x0128: 0xFFFF, 0x0129: 0x70A3, 0x012A: 0x0000}
+)
 COLLECT_SECONDS = float(os.environ.get("COLLECT_SECONDS", str(getattr(_CONST, "DUMP_SETTLE_SECONDS", 8))))
 HEARTBEAT_SECONDS = float(os.environ.get("HEARTBEAT_SECONDS", str(getattr(_CONST, "KEEPALIVE_SECONDS", 30))))
 ON_SECONDS = float(os.environ.get("ON_SECONDS", "3"))
