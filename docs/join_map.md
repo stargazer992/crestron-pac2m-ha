@@ -50,3 +50,12 @@ The same table lives in `custom_components/crestron_pac2m/const.py` (`LIGHTS`) -
 | light.dimmer_art_lights_dining_room | 402 | Dimmer | Living_&_Dining / Dining_Art_Lights | Dining Art Lights | 0x12C |
 
 Unmapped Crestron entries: 'All Room Lights' (name id 0x1f, join 0x110) and analog join 0x12d (level 0x8000) have no Control4 child and are ignored.
+
+## Captured keypad buttons (digital joins)
+
+Learned on the real PAC2M via Configure > *Learn a keypad button*:
+
+| Name | HA event entity | Digital join |
+|---|---|---|
+| Movie Theater Lights | `event.basement_crestron_pac2m_movie_theater_lights` | `0x017c` |
+| Basement Staircase lights | `event.basement_crestron_pac2m_basement_staircase_lights` | `0x0189` |
