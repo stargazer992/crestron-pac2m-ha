@@ -39,13 +39,21 @@ def _load_integration_const():
     return mod
 
 
+def norm_ip(text):
+    # the console prints 192.168.104.025; turn that into 192.168.104.25
+    try:
+        return ".".join(str(int(p)) for p in text.split("."))
+    except ValueError:
+        return text
+
+
 _CONST = _load_integration_const()
 
 # ---- settings (defaults come from custom_components/crestron_pac2m/const.py when run from the repo) ----
-CRESTRON_IP = os.environ.get("CRESTRON_IP", getattr(_CONST, "DEFAULT_HOST", "192.168.104.111"))
+CRESTRON_IP = norm_ip(os.environ.get("CRESTRON_IP", getattr(_CONST, "DEFAULT_HOST", "192.168.104.111")))
 CONSOLE_PORT = int(os.environ.get("CONSOLE_PORT", str(getattr(_CONST, "CONSOLE_PORT", 23))))
 CIP_ID = str(getattr(_CONST, "CIP_ID", "6"))                                # IP table entry used by Control4
-CONTROL4_IP = os.environ.get("CONTROL4_IP", "192.168.104.25")               # Control4 server (where the entry must point)
+CONTROL4_IP = norm_ip(os.environ.get("CONTROL4_IP", "192.168.104.25"))      # Control4 server (where the entry must point)
 CIP_PORT = str(getattr(_CONST, "CRESTRON_PORT", 41794))                     # expected CIP port in the table
 REBOOT_SETTLE_SECONDS = getattr(_CONST, "REBOOT_SETTLE_SECONDS", 20)        # pause after sending reboot before reconnecting
 CONSOLE_BACK_SECONDS = getattr(_CONST, "CONSOLE_BACK_SECONDS", 240)         # wait for console after reboot
@@ -57,14 +65,6 @@ PROMPT = "PAC2M>"                                                           # co
 
 def say(text=""):
     print(text, flush=True)
-
-
-def norm_ip(text):
-    # the console prints 192.168.104.025; turn that into 192.168.104.25
-    try:
-        return ".".join(str(int(p)) for p in text.split("."))
-    except ValueError:
-        return text
 
 
 class Console:
