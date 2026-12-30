@@ -16,7 +16,7 @@ jobs:
       - name: Install
         run: |
           uv venv --python 3.14 .venv
-          uv pip install --python .venv/bin/python homeassistant pytest-homeassistant-custom-component ruff==0.17.3
+          uv pip install --python .venv/bin/python homeassistant pytest-homeassistant-custom-component 'habluetooth<10' ruff==0.17.3
       - name: Ruff
         run: .venv/bin/ruff check .
       - name: Tests (simulated processor)
