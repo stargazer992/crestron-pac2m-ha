@@ -4,36 +4,54 @@
 # Mini on full; Rope Lights about 44%; Downlights 2 and Stair Lights off).
 # Run it while the Mac's Wi-Fi is 192.168.104.25 and the Control4 cable is still unplugged.
 # Usage: python3 crestron_theater_restore.py
+import importlib.util
 import os
 import re
 import socket
 import threading
 import time
+from pathlib import Path
 
-# ---- settings (all values here; the environment overrides exist only for local testing) ----
-CRESTRON_IP = os.environ.get("CRESTRON_IP", "192.168.104.111")
-CRESTRON_PORT = int(os.environ.get("CRESTRON_PORT", "41794"))   # Crestron listens here for commands/acks
-FEEDBACK_PORT = int(os.environ.get("FEEDBACK_PORT", "41794"))   # Crestron sends feedback to this port on us
-SRC_PORT = int(os.environ.get("SRC_PORT", "49638"))             # source port Control4 uses for commands/acks
-CONSOLE_PORT = int(os.environ.get("CONSOLE_PORT", "23"))        # Crestron telnet console; 0 = skip ipt
-PRIME_JOIN = 0x012A                                             # Stair Lights, currently off
+
+def _load_integration_const():
+    const_path = Path(__file__).resolve().parent.parent / "custom_components" / "crestron_pac2m" / "const.py"
+    if not const_path.is_file():
+        return None
+    spec = importlib.util.spec_from_file_location("_crestron_pac2m_const", const_path)
+    if spec is None or spec.loader is None:
+        return None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+_CONST = _load_integration_const()
+_DEFAULT_THEATER_JOINS = (
+    [join for join, _eid, _kind, room, _label in _CONST.LIGHTS if room == "Theater"]
+    if _CONST is not None
+    else [0x0124, 0x0125, 0x0126, 0x0127, 0x0128, 0x0129, 0x012A]
+)
+
+# ---- settings (defaults come from custom_components/crestron_pac2m/const.py when run from the repo) ----
+CRESTRON_IP = os.environ.get("CRESTRON_IP", getattr(_CONST, "DEFAULT_HOST", "192.168.104.111"))
+CRESTRON_PORT = int(os.environ.get("CRESTRON_PORT", str(getattr(_CONST, "CRESTRON_PORT", 41794))))
+FEEDBACK_PORT = int(os.environ.get("FEEDBACK_PORT", str(getattr(_CONST, "LISTEN_PORT", 41794))))
+SRC_PORT = int(os.environ.get("SRC_PORT", str(getattr(_CONST, "SOURCE_PORT", 49638))))
+CONSOLE_PORT = int(os.environ.get("CONSOLE_PORT", str(getattr(_CONST, "CONSOLE_PORT", 23))))
+PRIME_JOIN = _DEFAULT_THEATER_JOINS[-1]                                                          # Stair Lights
 # join -> level to restore (0xFFFF = full, 0x0000 = off)
 RESTORE_LEVELS = {0x0124: 0xFFFF, 0x0125: 0x0000, 0x0126: 0xFFFF, 0x0127: 0xFFFF,
                   0x0128: 0xFFFF, 0x0129: 0x70A3, 0x012A: 0x0000}
-COLLECT_SECONDS = float(os.environ.get("COLLECT_SECONDS", "8"))  # time to collect the device list
-HEARTBEAT_SECONDS = float(os.environ.get("HEARTBEAT_SECONDS", "30"))  # Control4 repeats the keep-alive this often
+COLLECT_SECONDS = float(os.environ.get("COLLECT_SECONDS", str(getattr(_CONST, "DUMP_SETTLE_SECONDS", 8))))
+HEARTBEAT_SECONDS = float(os.environ.get("HEARTBEAT_SECONDS", str(getattr(_CONST, "KEEPALIVE_SECONDS", 30))))
 ON_SECONDS = float(os.environ.get("ON_SECONDS", "3"))
 OFF_SECONDS = float(os.environ.get("OFF_SECONDS", "2"))
 LOG_FILE = os.path.expanduser("~/crestron_theater_restore_log.txt")
-# -------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------------
 
 DEST = (CRESTRON_IP, CRESTRON_PORT)
-tx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-tx.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-tx.bind(("0.0.0.0", SRC_PORT))
-rx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-rx.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-rx.bind(("0.0.0.0", FEEDBACK_PORT))
+tx = None
+rx = None
 
 lock = threading.Lock()
 seq = 0x00                      # next command sequence number
@@ -41,7 +59,7 @@ names = {}                      # id -> text
 analog = {}                     # join -> level
 fb_flag = threading.Event()     # set when the Crestron reports a level for watch_join
 watch_join = PRIME_JOIN
-log = open(LOG_FILE, "w")  # noqa: SIM115 - stays open for the whole run
+log = None
 
 
 def stamp():
@@ -172,26 +190,40 @@ def console_ipt(label):
         say(f"  could not read the console: {exc}")
 
 
-threading.Thread(target=listen, args=(rx, "feedback"), daemon=True).start()
-threading.Thread(target=listen, args=(tx, "command"), daemon=True).start()
+def main():
+    global tx, rx, log
+    tx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    tx.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    tx.bind(("0.0.0.0", SRC_PORT))
+    rx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    rx.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    rx.bind(("0.0.0.0", FEEDBACK_PORT))
+    log = open(LOG_FILE, "w")  # noqa: SIM115 - stays open for the whole run
 
-console_ipt("before")
+    threading.Thread(target=listen, args=(rx, "feedback"), daemon=True).start()
+    threading.Thread(target=listen, args=(tx, "command"), daemon=True).start()
 
-say("Starting the session like Control4 (ping + join 4000) and collecting the device list...")
-send_keepalive()
-time.sleep(COLLECT_SECONDS)
-say(f"Device list received: {len(names)} names, {len(analog)} levels.")
-console_ipt("after the device list")
-threading.Thread(target=heartbeat, daemon=True).start()
+    console_ipt("before")
 
-# ---- restore ----
-say("Restoring the Theater lights...")
-for join, level in RESTORE_LEVELS.items():
-    dev_id = (join - 0x100) * 2 - 1
-    send_cmd(join, level)
-    say(f"  {names.get(dev_id, '?')}: level 0x{level:04X}")
-    time.sleep(0.5)
-time.sleep(2)
-console_ipt("at the end")
-say(f"Done. Full log saved to {LOG_FILE}")
-time.sleep(2)
+    say("Starting the session like Control4 (ping + join 4000) and collecting the device list...")
+    send_keepalive()
+    time.sleep(COLLECT_SECONDS)
+    say(f"Device list received: {len(names)} names, {len(analog)} levels.")
+    console_ipt("after the device list")
+    threading.Thread(target=heartbeat, daemon=True).start()
+
+    # ---- restore ----
+    say("Restoring the Theater lights...")
+    for join, level in RESTORE_LEVELS.items():
+        dev_id = (join - 0x100) * 2 - 1
+        send_cmd(join, level)
+        say(f"  {names.get(dev_id, '?')}: level 0x{level:04X}")
+        time.sleep(0.5)
+    time.sleep(2)
+    console_ipt("at the end")
+    say(f"Done. Full log saved to {LOG_FILE}")
+    time.sleep(2)
+
+
+if __name__ == "__main__":
+    main()

@@ -18,23 +18,41 @@
 #   python3 crestron_rollback.py              roll back (re-point to Control4, reboot, verify)
 #   python3 crestron_rollback.py --check      only show the IP table, change nothing
 #   python3 crestron_rollback.py --no-reboot  change the table but do not reboot (reboot it yourself later)
+import importlib.util
+import os
 import re
 import socket
 import sys
 import time
+from pathlib import Path
 
-# ---- settings (all values here) ----
-CRESTRON_IP = "192.168.104.111"      # Crestron processor
-CONSOLE_PORT = 23                    # Crestron telnet console
-CIP_ID = "6"                         # IP table entry used by Control4 (hex id as shown by ipt)
-CONTROL4_IP = "192.168.104.25"       # Control4 server (where the entry must point)
-CIP_PORT = "41794"                   # expected CIP port in the table
-REBOOT_SETTLE_SECONDS = 20           # pause after sending reboot before reconnecting
-CONSOLE_BACK_SECONDS = 240           # how long to wait for the console to come back after the reboot
-WAIT_ONLINE_SECONDS = 180            # how long to wait for ONLINE after the reboot
-POLL_SECONDS = 10                    # how often to re-check while waiting
-PROMPT = "PAC2M>"                    # console prompt
-# -------------------------------------
+
+def _load_integration_const():
+    const_path = Path(__file__).resolve().parent.parent / "custom_components" / "crestron_pac2m" / "const.py"
+    if not const_path.is_file():
+        return None
+    spec = importlib.util.spec_from_file_location("_crestron_pac2m_const", const_path)
+    if spec is None or spec.loader is None:
+        return None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+_CONST = _load_integration_const()
+
+# ---- settings (defaults come from custom_components/crestron_pac2m/const.py when run from the repo) ----
+CRESTRON_IP = os.environ.get("CRESTRON_IP", getattr(_CONST, "DEFAULT_HOST", "192.168.104.111"))
+CONSOLE_PORT = int(os.environ.get("CONSOLE_PORT", str(getattr(_CONST, "CONSOLE_PORT", 23))))
+CIP_ID = str(getattr(_CONST, "CIP_ID", "6"))                                # IP table entry used by Control4
+CONTROL4_IP = os.environ.get("CONTROL4_IP", "192.168.104.25")               # Control4 server (where the entry must point)
+CIP_PORT = str(getattr(_CONST, "CRESTRON_PORT", 41794))                     # expected CIP port in the table
+REBOOT_SETTLE_SECONDS = getattr(_CONST, "REBOOT_SETTLE_SECONDS", 20)        # pause after sending reboot before reconnecting
+CONSOLE_BACK_SECONDS = getattr(_CONST, "CONSOLE_BACK_SECONDS", 240)         # wait for console after reboot
+WAIT_ONLINE_SECONDS = getattr(_CONST, "WAIT_READY_SECONDS", 180)            # wait for ONLINE after reboot
+POLL_SECONDS = getattr(_CONST, "POLL_SECONDS", 10)                          # how often to re-check while waiting
+PROMPT = "PAC2M>"                                                           # console prompt
+# --------------------------------------------------------------------------------------------------------
 
 
 def say(text=""):
